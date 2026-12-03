@@ -328,6 +328,7 @@ textarea{resize:vertical;min-height:84px}
 
 /* plan + report fields */
 .danger-txt{color:#e0a0a0}
+.seg.errwho{justify-self:center;margin:-2px auto 4px;font-size:13px}
 .coltools{display:flex;flex-wrap:wrap;gap:6px}
 .coltools .btn{width:auto}
 .rchart{display:grid;gap:4px;border:1px solid var(--line);border-radius:12px;padding:12px 14px 8px;background:rgba(255,255,255,.02)}
@@ -1960,16 +1961,19 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const me = isMember(cid); if(me) watchProgress(cid);
     const usable = words.filter(w => w.ru && w.en);
     const mine = me ? usable.filter(w => w.uid===state.me) : [];
-    const errors = me ? usable.filter(w => progOf(cid, wordKey(w.en)).wrong) : [];
+    const errorsAll = me ? usable.filter(w => progOf(cid, wordKey(w.en)).wrong) : [];
+    const errorsMine = errorsAll.filter(w => w.uid===state.me);
+    // в «Ещё учу»: общие (все слова с ошибками) или только мои
+    const errors = tr.errWho==="mine" ? errorsMine : errorsAll;
     if(!me && tr.mode!=="all") tr.mode = "all";
-    if(tr.mode==="errors" && !errors.length && tr.phase==="ask") tr.mode = "all";
+    if(tr.mode==="errors" && !errorsAll.length && tr.phase==="ask") tr.mode = "all";
     const deck0 = tr.mode==="mine" ? mine : tr.mode==="errors" ? errors : usable;
     // фильтр по дням, когда слова внесли в отчёт: можно выбрать один или несколько дней
     if(!(tr.days instanceof Set)) tr.days = new Set();
     const dayCount = {}; deck0.forEach(w => { if(w.k) dayCount[w.k] = (dayCount[w.k]||0)+1; });
     [...tr.days].forEach(d => { if(!dayCount[d]) tr.days.delete(d); });
     const deck = tr.days.size ? deck0.filter(w => tr.days.has(w.k)) : deck0;
-    const cycW = cid+"/"+tr.mode+(tr.days.size ? "/"+[...tr.days].sort().join(",") : "");
+    const cycW = cid+"/"+tr.mode+(tr.mode==="errors" && tr.errWho==="mine" ? "-mine" : "")+(tr.days.size ? "/"+[...tr.days].sort().join(",") : "");
     const box = el("div","trainer");
     if(me && errors.length && tr.mode!=="errors"){
       const bn = el("button","review-banner"); bn.type="button";
@@ -1979,7 +1983,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const card = el("div","card");
     const segs = el("div","segs");
     const seg = el("div","seg"); seg.setAttribute("role","tablist");
-    [["all","Общие · "+usable.length],["mine","Мои · "+mine.length],["errors","Ещё учу · "+errors.length]].forEach(([m,label]) => {
+    [["all","Общие · "+usable.length],["mine","Мои · "+mine.length],["errors","Ещё учу · "+errorsAll.length]].forEach(([m,label]) => {
       if(m!=="all" && !me) return;
       const b = el("button",null,label); b.type="button"; b.setAttribute("role","tab"); b.setAttribute("aria-selected", String(tr.mode===m));
       b.addEventListener("click", () => { if(tr.mode!==m){ tr.mode=m; tr.cur=null; tr.phase="ask"; render(); } }); seg.appendChild(b); });
@@ -1987,6 +1991,12 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     [["ru2en","RU → EN"],["en2ru","EN → RU"]].forEach(([d,label]) => { const b = el("button",null,label); b.type="button"; b.setAttribute("aria-selected", String(tr.dir===d));
       b.addEventListener("click", () => { if(tr.dir!==d){ tr.dir=d; tr.phase="ask"; tr.answer=""; tr.hint=false; tr.opts=null; tr.hinted=false; render(); } }); seg2.appendChild(b); });
     segs.append(seg, seg2); card.appendChild(segs);
+    if(tr.mode==="errors" && me){
+      const seg3 = el("div","seg errwho");
+      [["all","Общие · "+errorsAll.length],["mine","Мои · "+errorsMine.length]].forEach(([w,label]) => { const b = el("button",null,label); b.type="button"; b.setAttribute("aria-selected", String((tr.errWho||"all")===w));
+        b.addEventListener("click", () => { if((tr.errWho||"all")!==w){ tr.errWho = w; tr.cur=null; tr.phase="ask"; render(); } }); seg3.appendChild(b); });
+      card.appendChild(seg3);
+    }
     const dayKeys = Object.keys(dayCount).sort().reverse();
     if(dayKeys.length > 1) card.appendChild(dayPicker(dayCount, deck0.length, deck.length));
     if(!deck.length){
