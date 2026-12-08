@@ -2002,9 +2002,15 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
           const good = all.filter(x => x.toLowerCase().includes(stem) && x.split(" ").length >= 4);
           info.ex = [...new Set((good.length ? good : all))].slice(0, 2);
         }
-        if(j !== null){ try{ localStorage.setItem("winfo:"+q, JSON.stringify(info)); }catch(e){} }
-        winfoMem[q] = j === null ? { done:true, failed:true, ipa:"", ex:[] } : info; delete winfoWait[q];
-        if(tr.cur && tr.phase!=="ask") render();
+        // у фраз (come up with) транскрипции в словаре нет — собираем по словам
+        const parts = q.split(" ").filter(Boolean);
+        const wordIpa = (x) => fetch("https://api.dictionaryapi.dev/api/v2/entries/en/"+encodeURIComponent(x)).then(r => r.ok ? r.json() : []).then(jj => { if(!Array.isArray(jj)) return ""; const ph = []; jj.forEach(e => (e.phonetics||[]).forEach(p => ph.push(p))); const us = ph.find(p => p.text && /-us/i.test(p.audio||"")); return ((us && us.text) || (jj.find(e => e.phonetic)||{}).phonetic || ((ph.find(p => p.text)||{}).text) || "").replace(/^\/|\/$/g,""); }).catch(() => "");
+        const fill = (!info.ipa && j !== null && parts.length > 1 && parts.length <= 5) ? Promise.all(parts.map(wordIpa)).then(xs => { if(xs.every(Boolean)) info.ipa = "/"+xs.join(" ")+"/"; }) : Promise.resolve();
+        return fill.then(() => {
+          if(j !== null){ try{ localStorage.setItem("winfo:"+q, JSON.stringify(info)); }catch(e){} }
+          winfoMem[q] = j === null ? { done:true, failed:true, ipa:"", ex:[] } : info; delete winfoWait[q];
+          if(tr.cur && tr.phase!=="ask") render();
+        });
       });
     }
     return { done:false };
