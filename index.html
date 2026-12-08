@@ -328,6 +328,11 @@ textarea{resize:vertical;min-height:84px}
 
 /* plan + report fields */
 .danger-txt{color:#e0a0a0}
+.reqs{display:grid;gap:8px}
+.reqrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.reqwho{display:flex;gap:8px;align-items:center;min-width:0}
+.reqrow .btns{margin:0}.reqrow .btn{width:auto}
+.reqbadge{background:#f2f2f2;color:#111;font-weight:700}
 .winfo{display:grid;gap:6px;justify-items:center;text-align:center;max-width:520px;margin:2px auto 4px}
 .wi-ipa{display:flex;gap:8px;align-items:center;font-size:16px;opacity:.85;font-family:"Segoe UI","Noto Sans","DejaVu Sans",Arial,sans-serif}
 .wi-say{background:none;border:1px solid var(--line);border-radius:99px;color:inherit;padding:1px 8px;font-size:13px;cursor:pointer;width:auto}
@@ -695,8 +700,49 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
   // ---------- live data ----------
   let _rt = 0; function scheduleRender(){ if(_rt) return; _rt = setTimeout(() => { _rt = 0; render(); }, 40); }   // пачка снапшотов → один render
   const memberSubs = {};
+  // ---------- заявки на вступление: challenges/{cid}/requests/{uid} = { nick, emoji, at, status:"wait"|"no" } ----------
+  const reqSubs = {}; state.requests = state.requests || {};
+  function watchRequests(cid){
+    if(!fs || !state.me || !ch(cid)) return;
+    const key = cid+"|"+state.me+"|"+(canManage(cid)?"m":"u"); if(reqSubs[key]) return;
+    if(canManage(cid)){
+      reqSubs[key] = fs.collection("challenges/"+cid+"/requests").onSnapshot(snap => {
+        const all = {}; snap.docs.forEach(d => { all[d.id] = d.data()||{}; }); state.requests[cid] = all; scheduleRender(); }, () => {});
+    } else {
+      reqSubs[key] = fs.doc("challenges/"+cid+"/requests/"+state.me).onSnapshot(d => {
+        state.requests[cid] = d.exists ? { [state.me]: d.data()||{} } : {}; scheduleRender(); }, () => {});
+    }
+  }
+  const pendingReqs = (cid) => Object.entries(state.requests[cid]||{}).filter(([u, r]) => r && r.status!=="no" && !memberOf(cid, u));
+  async function approveRequest(cid, uid){
+    const r = (state.requests[cid]||{})[uid] || {};
+    try{
+      await fs.doc("challenges/"+cid+"/members/"+uid).set({ nick: str(r.nick,30) || "Участник", ...(r.emoji ? { emoji: str(r.emoji,40) } : {}), joinedAt: new Date().toISOString(), days:{} }, { merge:true });
+      await fs.doc("challenges/"+cid+"/requests/"+uid).delete();
+      flash("Принят: "+(str(r.nick,30)||"участник"));
+    }catch(e){ setStatus(explain(e), true); }
+  }
+  async function declineRequest(cid, uid){
+    try{ await fs.doc("challenges/"+cid+"/requests/"+uid).set({ status:"no", decidedAt: new Date().toISOString() }, { merge:true }); }
+    catch(e){ setStatus(explain(e), true); }
+  }
+  function requestsNode(cid){
+    const list = pendingReqs(cid); if(!list.length) return null;
+    const p = el("section","panel reqs");
+    p.appendChild(el("h2",null,"Заявки на вступление · "+list.length));
+    list.sort((a,b) => String(a[1].at||"").localeCompare(String(b[1].at||""))).forEach(([uid, r]) => {
+      const row = el("div","reqrow");
+      const who = el("div","reqwho"); who.append(emojiBox(r.emoji, true), el("b",null, str(r.nick,30) || "Без имени"));
+      if(r.at) who.appendChild(el("span","muted", " · "+human(String(r.at).slice(0,10))));
+      const yes = el("button","btn primary mini","Принять"); yes.type="button"; yes.addEventListener("click", async () => { yes.disabled = true; await approveRequest(cid, uid); });
+      const no = el("button","btn ghost mini","Отклонить"); no.type="button"; no.addEventListener("click", async () => { no.disabled = true; await declineRequest(cid, uid); });
+      const b = el("div","btns"); b.append(yes, no); row.append(who, b); p.appendChild(row);
+    });
+    return p;
+  }
+
   function watchMembers(cid){
-    watchReacts(cid);
+    watchReacts(cid); watchRequests(cid);
     if(!fs || memberSubs[cid]) return;
     memberSubs[cid] = fs.collection("challenges/"+cid+"/members").onSnapshot(snap => {
       const next = {}; snap.docs.forEach(d => { const v=d.data(); if(v && typeof v==="object") next[d.id]=v; });
@@ -852,12 +898,13 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const sec = el("section","grid-cards");
     const ids = Object.keys(state.challenges).sort((a,b) => String(state.challenges[b].createdAt||"").localeCompare(String(state.challenges[a].createdAt||"")));
     ids.forEach(cid => {
-      watchMine(cid); countMembers(cid);
+      watchMine(cid); countMembers(cid); if(canManage(cid)) watchRequests(cid);
       const c = state.challenges[cid];
       const a = el("a","ccard"); a.href = "#c-"+cid;
       const top = el("div","ccard-top");
       top.appendChild(el("span","pill-tag", c.topic || "Челлендж"));
       const n = membersN(cid); top.appendChild(el("span","muted num", n==null ? "…" : n+" "+plural(n,"участник","участника","участников")));
+      if(canManage(cid)){ const pr = pendingReqs(cid).length; if(pr) top.appendChild(el("span","pill reqbadge", pr+" "+plural(pr,"заявка","заявки","заявок"))); }
       a.appendChild(top);
       a.appendChild(el("h2","ccard-title", c.title || "Без названия"));
       if(c.description) a.appendChild(el("p","ccard-desc", c.description));
@@ -969,7 +1016,8 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     prog.append(r1, bar, r2); head.appendChild(prog);
     app.appendChild(head);
 
-    if(state.signedIn && !isMember(cid)) app.appendChild(joinNode(cid));
+    if(canManage(cid)){ const rq = requestsNode(cid); if(rq) app.appendChild(rq); }
+    if(state.signedIn && !isMember(cid)) app.appendChild(canManage(cid) ? joinNode(cid) : requestJoinNode(cid));
     if(!state.signedIn) app.appendChild(el("div","msg","Войди через Google, чтобы вступить и писать отчёты. Смотреть можно и без входа."));
 
     const ids = memberIds(cid);
@@ -992,6 +1040,32 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     else if(isMember(cid)) app.appendChild(leaveNode(cid));
   }
 
+  // чужой челлендж: вступить можно только по одобрению создателя
+  function requestJoinNode(cid){
+    const p = el("section","panel join");
+    const my = (state.requests[cid]||{})[state.me];
+    if(my && my.status!=="no"){
+      p.appendChild(el("h2",null,"Заявка отправлена"));
+      p.appendChild(el("div","hint","Создатель челленджа увидит её у себя и примет или отклонит. Как только примет — ты появишься среди участников."));
+      const c = el("button","btn ghost","Отменить заявку"); c.type="button";
+      c.addEventListener("click", async () => { c.disabled = true; try{ await fs.doc("challenges/"+cid+"/requests/"+state.me).delete(); }catch(e){ setStatus(explain(e), true); c.disabled = false; } });
+      p.appendChild(c); return p;
+    }
+    p.appendChild(el("h2",null,"Хочешь участвовать?"));
+    p.appendChild(el("div","hint", my && my.status==="no" ? "Прошлую заявку отклонили. Можно отправить ещё раз." : "Вступить можно по приглашению: отправь заявку, и создатель челленджа её рассмотрит."));
+    const f = el("form","rename"); const i = el("input"); i.type="text"; i.id="joinNick"; i.maxLength=30; i.placeholder="Как тебя подписать"; i.value = drafts.joinNick ?? state.myName;
+    i.addEventListener("input", () => drafts.joinNick = i.value);
+    const b = el("button","btn primary","Запросить приглашение"); b.type="submit"; f.append(i, b);
+    f.addEventListener("submit", async (ev) => { ev.preventDefault(); b.disabled = true;
+      try{
+        const ref = fs.doc("challenges/"+cid+"/requests/"+state.me);
+        if(my) await ref.delete();
+        await ref.set({ nick: (i.value.trim() || state.myName || "").slice(0,30), at: new Date().toISOString(), status:"wait" });
+        delete drafts.joinNick; flash("Заявка отправлена");
+      }catch(e){ setStatus(explain(e), true); }
+      b.disabled = false; });
+    p.appendChild(f); return p;
+  }
   function joinNode(cid){
     const p = el("section","panel join");
     p.appendChild(el("h2",null,"Вступить в челлендж"));
