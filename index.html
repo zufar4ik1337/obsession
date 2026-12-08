@@ -1016,6 +1016,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     prog.append(r1, bar, r2); head.appendChild(prog);
     app.appendChild(head);
 
+    watchRequests(cid);
     if(canManage(cid)){ const rq = requestsNode(cid); if(rq) app.appendChild(rq); }
     if(state.signedIn && !isMember(cid)) app.appendChild(canManage(cid) ? joinNode(cid) : requestJoinNode(cid));
     if(!state.signedIn) app.appendChild(el("div","msg","Войди через Google, чтобы вступить и писать отчёты. Смотреть можно и без входа."));
