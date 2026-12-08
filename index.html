@@ -2043,7 +2043,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
   function wordInfo(en){
     const q = winfoQuery(en); if(!q) return { done:true };
     if(winfoMem[q]) return winfoMem[q];
-    try{ const c = JSON.parse(localStorage.getItem("winfo:"+q)||"null"); if(c && c.done){ winfoMem[q] = c; return c; } }catch(e){}
+    try{ const c = JSON.parse(localStorage.getItem("winfo2:"+q)||"null"); if(c && c.done){ winfoMem[q] = c; return c; } }catch(e){}
     if(!winfoWait[q]){
       winfoWait[q] = fetch("https://api.dictionaryapi.dev/api/v2/entries/en/"+encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => null).then(j => {
         const info = { done:true, ipa:"", audio:"", ex:[] };
@@ -2056,16 +2056,19 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
           const stem = q.split(" ")[0].slice(0, Math.max(3, Math.min(5, q.split(" ")[0].length)));
           const all = []; j.forEach(e => (e.meanings||[]).forEach(m => (m.definitions||[]).forEach(d => { if(d.example) all.push(String(d.example)); })));
           const good = all.filter(x => x.toLowerCase().includes(stem) && x.split(" ").length >= 4);
-          info.ex = [...new Set((good.length ? good : all))].slice(0, 2);
+          // один пример: первое короткое предложение со словом (в словаре бывает несколько примеров в одной строке)
+          const sents = []; (good.length ? good : all).forEach(x => String(x).split(/(?<=[.!?;])\s+|\s{2,}/).forEach(t => { t = t.trim().replace(/;$/,"."); if(t) sents.push(t); }));
+          const pick = sents.find(t => t.toLowerCase().includes(stem) && t.split(" ").length >= 4 && t.length <= 120) || sents.find(t => t.toLowerCase().includes(stem)) || sents[0];
+          info.ex = pick ? [pick] : [];
         }
         // у фраз (come up with) транскрипции в словаре нет — собираем по словам
         const parts = q.split(" ").filter(Boolean);
         // служебные слова, которых нет в словаре (американское произношение)
-        const SMALL = { with:"wɪθ", up:"ʌp", on:"ɑn", off:"ɔf", out:"aʊt", in:"ɪn", of:"ʌv", to:"tu", for:"fɔɹ", at:"æt", about:"əˈbaʊt", down:"daʊn", over:"ˈoʊvɚ", away:"əˈweɪ", back:"bæk", into:"ˈɪntu", the:"ðə", a:"ə", an:"æn", by:"baɪ", from:"fɹʌm", through:"θɹu", around:"əˈɹaʊnd", one:"wʌn", it:"ɪt", up:"ʌp", and:"ænd", or:"ɔɹ", out:"aʊt", along:"əˈlɔŋ", across:"əˈkɹɔs", apart:"əˈpɑɹt", ahead:"əˈhɛd", after:"ˈæftɚ", together:"təˈɡɛðɚ", yourself:"jɚˈsɛlf", oneself:"wʌnˈsɛlf" };
+        const SMALL = { my:"maɪ", your:"jʊɹ", his:"hɪz", her:"hɝ", our:"aʊɚ", their:"ðɛɹ", its:"ɪts", me:"mi", you:"ju", him:"hɪm", them:"ðɛm", us:"ʌs", is:"ɪz", be:"bi", not:"nɑt", no:"noʊ", so:"soʊ", as:"æz", all:"ɔl", some:"sʌm", any:"ˈɛni", "one's":"wʌnz", with:"wɪθ", up:"ʌp", on:"ɑn", off:"ɔf", out:"aʊt", in:"ɪn", of:"ʌv", to:"tu", for:"fɔɹ", at:"æt", about:"əˈbaʊt", down:"daʊn", over:"ˈoʊvɚ", away:"əˈweɪ", back:"bæk", into:"ˈɪntu", the:"ðə", a:"ə", an:"æn", by:"baɪ", from:"fɹʌm", through:"θɹu", around:"əˈɹaʊnd", one:"wʌn", it:"ɪt", up:"ʌp", and:"ænd", or:"ɔɹ", out:"aʊt", along:"əˈlɔŋ", across:"əˈkɹɔs", apart:"əˈpɑɹt", ahead:"əˈhɛd", after:"ˈæftɚ", together:"təˈɡɛðɚ", yourself:"jɚˈsɛlf", oneself:"wʌnˈsɛlf" };
         const wordIpa = (x) => SMALL[x] ? Promise.resolve(SMALL[x]) : fetch("https://api.dictionaryapi.dev/api/v2/entries/en/"+encodeURIComponent(x)).then(r => r.ok ? r.json() : []).then(jj => { if(!Array.isArray(jj)) return ""; const ph = []; jj.forEach(e => (e.phonetics||[]).forEach(p => ph.push(p))); const us = ph.find(p => p.text && /-us/i.test(p.audio||"")); return ((us && us.text) || (jj.find(e => e.phonetic)||{}).phonetic || ((ph.find(p => p.text)||{}).text) || "").replace(/^\/|\/$/g,""); }).catch(() => "");
         const fill = (!info.ipa && j !== null && parts.length > 1 && parts.length <= 5) ? Promise.all(parts.map(wordIpa)).then(xs => { if(xs.every(Boolean)) info.ipa = "/"+xs.join(" ")+"/"; }) : Promise.resolve();
         return fill.then(() => {
-          if(j !== null){ try{ localStorage.setItem("winfo:"+q, JSON.stringify(info)); }catch(e){} }
+          if(j !== null){ try{ localStorage.setItem("winfo2:"+q, JSON.stringify(info)); }catch(e){} }
           winfoMem[q] = j === null ? { done:true, failed:true, ipa:"", ex:[] } : info; delete winfoWait[q];
           if(tr.cur && tr.phase!=="ask") render();
         });
@@ -2084,10 +2087,9 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
   function wordInfoNode(en){
     const info = wordInfo(en), box = el("div","winfo");
     if(!info.done){ box.appendChild(el("div","muted wi-load","ищу транскрипцию и пример…")); return box; }
-    if(info.ipa || info.audio){ const r = el("div","wi-ipa"); if(info.ipa) r.appendChild(el("span",null, info.ipa));
-      if(info.audio){ const b = el("button","wi-say","🔊"); b.type="button"; b.title="Послушать (американское произношение)"; b.setAttribute("aria-label","Послушать произношение"); b.addEventListener("click", () => { try{ new Audio(info.audio).play(); }catch(e){} }); r.appendChild(b); }
+    if(info.ipa){ const r = el("div","wi-ipa"); if(info.ipa) r.appendChild(el("span",null, info.ipa));
       box.appendChild(r); }
-    info.ex.forEach(x => box.appendChild(exampleNode(x, en)));
+    info.ex.slice(0,1).forEach(x => box.appendChild(exampleNode(x, en)));
     if(!box.childNodes.length) return null;
     return box;
   }
