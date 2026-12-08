@@ -2084,8 +2084,19 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     while((m = re.exec(text))){ d.appendChild(document.createTextNode(text.slice(last, m.index))); d.appendChild(el("b",null,m[1])); last = m.index + m[1].length; }
     d.appendChild(document.createTextNode(text.slice(last))); return d;
   }
+  // готовые простые примеры (ex.json): берутся первыми, словарь — только если слова там нет
+  let exDict = null, exLoading = false;
+  const exNorm = (x) => String(x||"").toLowerCase().replace(/[’‘]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g," ").trim();
+  function ownExample(en){
+    if(!exDict){ if(!exLoading){ exLoading = true; fetch("ex.json?v=1").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(j => { exDict = j || {}; if(tr.cur) render(); }); } return null; }
+    const a = exNorm(en), cands = [a, a.replace(/^to\s+/,""), a.replace(/\s*\(.*?\)\s*/g," ").trim(), a.replace(/\s*\+\s*v(ing)?\b.*$/,"").trim(), a.replace(/[.!]+$/,"")];
+    for(const c of cands){ if(exDict[c]) return exDict[c]; }
+    return null;
+  }
   function wordInfoNode(en){
     const info = wordInfo(en), box = el("div","winfo");
+    const own = ownExample(en);
+    if(own){ if(info.done && info.ipa) box.appendChild(el("div","wi-ipa", info.ipa)); else if(!info.done) box.appendChild(el("div","muted wi-load","ищу транскрипцию…")); box.appendChild(exampleNode(own, en)); return box; }
     if(!info.done){ box.appendChild(el("div","muted wi-load","ищу транскрипцию и пример…")); return box; }
     if(info.ipa){ const r = el("div","wi-ipa"); if(info.ipa) r.appendChild(el("span",null, info.ipa));
       box.appendChild(r); }
@@ -2160,7 +2171,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
       bumpCards(cid, "w", ok); await recordAnswer(cid, wk, ok); next(); setTimeout(()=>{ const n=$("trShow"); if(n) n.focus({preventScroll:true}); },0);
     };
     if(tr.phase==="ask"){
-      wordInfo(w.en);   // подгружаем заранее, чтобы после «Показать» всё было сразу
+      wordInfo(w.en); ownExample(w.en);   // подгружаем заранее, чтобы после «Показать» всё было сразу
       card.appendChild(el("div","tr-back","?"));
       const row = el("div","btns"); const sh = el("button","btn primary big","Показать перевод"); sh.type="button"; sh.id="trShow";
       sh.addEventListener("click", () => { tr.phase="shown"; render(); setTimeout(()=>{ const n=$("trYes"); if(n) n.focus({preventScroll:true}); },0); });
