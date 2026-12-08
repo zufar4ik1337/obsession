@@ -2004,7 +2004,9 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
         }
         // у фраз (come up with) транскрипции в словаре нет — собираем по словам
         const parts = q.split(" ").filter(Boolean);
-        const wordIpa = (x) => fetch("https://api.dictionaryapi.dev/api/v2/entries/en/"+encodeURIComponent(x)).then(r => r.ok ? r.json() : []).then(jj => { if(!Array.isArray(jj)) return ""; const ph = []; jj.forEach(e => (e.phonetics||[]).forEach(p => ph.push(p))); const us = ph.find(p => p.text && /-us/i.test(p.audio||"")); return ((us && us.text) || (jj.find(e => e.phonetic)||{}).phonetic || ((ph.find(p => p.text)||{}).text) || "").replace(/^\/|\/$/g,""); }).catch(() => "");
+        // служебные слова, которых нет в словаре (американское произношение)
+        const SMALL = { with:"wɪθ", up:"ʌp", on:"ɑn", off:"ɔf", out:"aʊt", in:"ɪn", of:"ʌv", to:"tu", for:"fɔɹ", at:"æt", about:"əˈbaʊt", down:"daʊn", over:"ˈoʊvɚ", away:"əˈweɪ", back:"bæk", into:"ˈɪntu", the:"ðə", a:"ə", an:"æn", by:"baɪ", from:"fɹʌm", through:"θɹu", around:"əˈɹaʊnd", one:"wʌn", it:"ɪt", up:"ʌp", and:"ænd", or:"ɔɹ", out:"aʊt", along:"əˈlɔŋ", across:"əˈkɹɔs", apart:"əˈpɑɹt", ahead:"əˈhɛd", after:"ˈæftɚ", together:"təˈɡɛðɚ", yourself:"jɚˈsɛlf", oneself:"wʌnˈsɛlf" };
+        const wordIpa = (x) => SMALL[x] ? Promise.resolve(SMALL[x]) : fetch("https://api.dictionaryapi.dev/api/v2/entries/en/"+encodeURIComponent(x)).then(r => r.ok ? r.json() : []).then(jj => { if(!Array.isArray(jj)) return ""; const ph = []; jj.forEach(e => (e.phonetics||[]).forEach(p => ph.push(p))); const us = ph.find(p => p.text && /-us/i.test(p.audio||"")); return ((us && us.text) || (jj.find(e => e.phonetic)||{}).phonetic || ((ph.find(p => p.text)||{}).text) || "").replace(/^\/|\/$/g,""); }).catch(() => "");
         const fill = (!info.ipa && j !== null && parts.length > 1 && parts.length <= 5) ? Promise.all(parts.map(wordIpa)).then(xs => { if(xs.every(Boolean)) info.ipa = "/"+xs.join(" ")+"/"; }) : Promise.resolve();
         return fill.then(() => {
           if(j !== null){ try{ localStorage.setItem("winfo:"+q, JSON.stringify(info)); }catch(e){} }
