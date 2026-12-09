@@ -328,6 +328,8 @@ textarea{resize:vertical;min-height:84px}
 
 /* plan + report fields */
 .danger-txt{color:#e0a0a0}
+.today-info{text-align:center;font-size:12px;margin-top:-2px}
+.today-done{font-size:22px;font-weight:700;text-align:center;margin:10px 0 2px}
 .reqs{display:grid;gap:8px}
 .reqrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
 .reqwho{display:flex;gap:8px;align-items:center;min-width:0}
@@ -1712,6 +1714,17 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
   // Новая карточка: угадал с первого раза (без подсказки) → «Запомнил»; не угадал → «Ещё учу».
   // Из «Ещё учу» в «Запомнил» — после 3 верных ответов (всего, не обязательно подряд). Ошибка в «Запомнил» → снова «Ещё учу» с нуля.
   const LEARN_AT = 1, RELEARN_AT = 3;
+  // интервалы коробок (дней до следующего показа): 1 — сегодня же, 2 — завтра, дальше 3, 7, 14, 30, 60
+  const BOX_DAYS = [0, 0, 1, 3, 7, 14, 30, 60];
+  const NEW_PER_DAY = 20;
+  const hashDays = (key, n) => { let h = 0; for(const c of String(key)) h = (h*31 + c.charCodeAt(0)) >>> 0; return n > 0 ? h % n : 0; };
+  // коробка слова; у слов, которые учили до коробок, она вычисляется из старой статистики, а срок размазывается, чтобы не вывалить всё в один день
+  function boxOf(p, key){
+    if(p.b) return { b: p.b, d: p.d || today() };
+    if(!(p.ok || p.bad)) return { b: 0, d: null };
+    const b = p.wrong ? 1 : isLearned(p) ? 4 : 2;
+    return { b, d: addDays(today(), p.wrong ? 0 : hashDays(key, BOX_DAYS[b]+1)) };
+  }
   const isLearned = (p) => (p.s||0) >= LEARN_AT && !p.wrong;
   const normEn = (x) => String(x||"").toLowerCase().replace(/[’`]/g,"'").replace(/[.!?"«»()]/g,"").replace(/^(to|a|an|the)\s+/,"").replace(/\s+/g," ").trim();
   const normRu = (x) => String(x||"").toLowerCase().replace(/ё/g,"е").replace(/[.!?"«»()]/g,"").replace(/\s+/g," ").trim();
@@ -1729,7 +1742,13 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     let wrong = !!p.wrong, k = p.k||0;
     if(!ok){ if(!wrong) k = 0; wrong = true; }
     else if(!hinted && wrong){ k += 1; if(k >= RELEARN_AT){ wrong = false; k = 0; } }
-    const rec = { s, k, ok:(p.ok||0)+(ok?1:0), bad:(p.bad||0)+(ok?0:1), wrong, last: today() };
+    // коробки (как в Anki/Лейтнере): b — номер коробки, d — когда показать снова, f — день первого ответа
+    const bx = boxOf(p, wk); let b, d;
+    if(!ok){ b = 1; d = today(); }                                   // ошибся — снова сегодня, в конце круга
+    else if(hinted){ b = Math.max(1, bx.b); d = addDays(today(), 1); }
+    else if(!bx.b){ b = 3; d = addDays(today(), BOX_DAYS[3]); }       // новое и сразу угадал — увидишь через 3 дня
+    else { b = Math.min(BOX_DAYS.length-1, bx.b+1); d = addDays(today(), BOX_DAYS[b]); }
+    const rec = { s, k, ok:(p.ok||0)+(ok?1:0), bad:(p.bad||0)+(ok?0:1), wrong, last: today(), b, d, f: p.f || today() };
     progress[cid] = progress[cid] || {}; progress[cid].words = Object.assign({}, progress[cid].words, { [wk]: rec });
     try{ await fs.doc("users/"+state.me+"/progress/"+cid).set({ words: { [wk]: rec } }, {merge:true}); }catch(e){ setStatus(explain(e), true); }
   }
@@ -2113,17 +2132,28 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const errorsMine = errorsAll.filter(w => w.uid===state.me);
     // в «Ещё учу»: общие (все слова с ошибками) или только мои
     const errors = tr.errWho==="mine" ? errorsMine : errorsAll;
+    // «На сегодня»: слова, у которых подошёл срок, плюс до NEW_PER_DAY новых (сначала самые свежие)
+    if(!tr.mode0){ tr.mode0 = true; if(me) tr.mode = "today"; }
+    const todayPool = tr.todayWho==="all" ? usable : usable.filter(w => w.uid===state.me);
+    const dueList = [], newList = []; let newToday = 0;
+    if(me) todayPool.forEach(w => { const key = wordKey(w.en), p = progOf(cid, key), bx = boxOf(p, key);
+      if(p.f === today()) newToday++;
+      if(!bx.b) newList.push(w); else if(bx.d <= today()) dueList.push(w); });
+    newList.sort((a,b) => String(b.k||"").localeCompare(String(a.k||"")));
+    const newQuota = Math.max(0, NEW_PER_DAY + (tr.extraNew||0) - newToday);
+    const todayDeck = dueList.concat(newList.slice(0, newQuota));
     if(!me && tr.mode!=="all") tr.mode = "all";
     if(tr.mode==="errors" && !errorsAll.length && tr.phase==="ask") tr.mode = "all";
-    const deck0 = tr.mode==="mine" ? mine : tr.mode==="errors" ? errors : usable;
+    if(tr.mode==="today" && !me) tr.mode = "all";
+    const deck0 = tr.mode==="today" ? todayDeck : tr.mode==="mine" ? mine : tr.mode==="errors" ? errors : usable;
     // фильтр по дням, когда слова внесли в отчёт: можно выбрать один или несколько дней
     if(!(tr.days instanceof Set)) tr.days = new Set();
     const dayCount = {}; deck0.forEach(w => { if(w.k) dayCount[w.k] = (dayCount[w.k]||0)+1; });
     [...tr.days].forEach(d => { if(!dayCount[d]) tr.days.delete(d); });
-    const deck = tr.days.size ? deck0.filter(w => tr.days.has(w.k)) : deck0;
-    const cycW = cid+"/"+tr.mode+(tr.mode==="errors" && tr.errWho==="mine" ? "-mine" : "")+(tr.days.size ? "/"+[...tr.days].sort().join(",") : "");
+    const deck = tr.days.size && tr.mode!=="today" ? deck0.filter(w => tr.days.has(w.k)) : deck0;
+    const cycW = cid+"/"+tr.mode+(tr.mode==="errors" && tr.errWho==="mine" ? "-mine" : "")+(tr.mode==="today" ? "-"+(tr.todayWho||"mine")+"-"+today() : "")+(tr.days.size && tr.mode!=="today" ? "/"+[...tr.days].sort().join(",") : "");
     const box = el("div","trainer");
-    if(me && errors.length && tr.mode!=="errors"){
+    if(me && errors.length && tr.mode!=="errors" && tr.mode!=="today"){
       const bn = el("button","review-banner"); bn.type="button";
       bn.append(el("b",null,"Ещё учу: "+errors.length+" "+plural(errors.length,"слово","слова","слов")), el("span",null,"Повторить →"));
       bn.addEventListener("click", () => { tr.mode="errors"; tr.cur=null; tr.phase="ask"; render(); }); box.appendChild(bn);
@@ -2131,7 +2161,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const card = el("div","card");
     const segs = el("div","segs");
     const seg = el("div","seg"); seg.setAttribute("role","tablist");
-    [["all","Общие · "+usable.length],["mine","Мои · "+mine.length],["errors","Ещё учу · "+errorsAll.length]].forEach(([m,label]) => {
+    [["today","На сегодня · "+todayDeck.length],["all","Общие · "+usable.length],["mine","Мои · "+mine.length],["errors","Ещё учу · "+errorsAll.length]].forEach(([m,label]) => {
       if(m!=="all" && !me) return;
       const b = el("button",null,label); b.type="button"; b.setAttribute("role","tab"); b.setAttribute("aria-selected", String(tr.mode===m));
       b.addEventListener("click", () => { if(tr.mode!==m){ tr.mode=m; tr.cur=null; tr.phase="ask"; render(); } }); seg.appendChild(b); });
@@ -2139,6 +2169,13 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     [["ru2en","RU → EN"],["en2ru","EN → RU"]].forEach(([d,label]) => { const b = el("button",null,label); b.type="button"; b.setAttribute("aria-selected", String(tr.dir===d));
       b.addEventListener("click", () => { if(tr.dir!==d){ tr.dir=d; tr.phase="ask"; tr.answer=""; tr.hint=false; tr.opts=null; tr.hinted=false; render(); } }); seg2.appendChild(b); });
     segs.append(seg, seg2); card.appendChild(segs);
+    if(tr.mode==="today" && me){
+      const seg4 = el("div","seg errwho");
+      [["mine","Мои слова"],["all","Все слова"]].forEach(([w,label]) => { const b = el("button",null,label); b.type="button"; b.setAttribute("aria-selected", String((tr.todayWho||"mine")===w));
+        b.addEventListener("click", () => { if((tr.todayWho||"mine")!==w){ tr.todayWho = w; tr.cur=null; tr.phase="ask"; render(); } }); seg4.appendChild(b); });
+      card.appendChild(seg4);
+      card.appendChild(el("div","muted today-info", "повторить "+dueList.length+" · новых "+Math.min(newQuota, newList.length)+(newList.length > newQuota ? " (ещё "+(newList.length-newQuota)+" ждут)" : "")));
+    }
     if(tr.mode==="errors" && me){
       const seg3 = el("div","seg errwho");
       [["all","Общие · "+errorsAll.length],["mine","Мои · "+errorsMine.length]].forEach(([w,label]) => { const b = el("button",null,label); b.type="button"; b.setAttribute("aria-selected", String((tr.errWho||"all")===w));
@@ -2146,7 +2183,15 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
       card.appendChild(seg3);
     }
     const dayKeys = Object.keys(dayCount).sort().reverse();
-    if(dayKeys.length > 1) card.appendChild(dayPicker(dayCount, deck0.length, deck.length));
+    if(dayKeys.length > 1 && tr.mode!=="today") card.appendChild(dayPicker(dayCount, deck0.length, deck.length));
+    if(!deck.length && tr.mode==="today"){
+      let tmr = 0; todayPool.forEach(w => { const key = wordKey(w.en), bx = boxOf(progOf(cid, key), key); if(bx.b && bx.d <= addDays(today(),1)) tmr++; });
+      card.appendChild(el("div","today-done","На сегодня всё ✓"));
+      card.appendChild(el("div","muted", "Завтра на повторение: "+tmr+" "+plural(tmr,"слово","слова","слов")+"."));
+      const left = newList.length - newQuota;
+      if(left > 0){ const mb = el("button","btn ghost","Взять ещё 10 новых"); mb.type="button"; mb.addEventListener("click", () => { tr.extraNew = (tr.extraNew||0) + 10; tr.cur = null; render(); }); card.appendChild(mb); }
+      box.appendChild(card); if(me) box.appendChild(myProgressNode(cid, usable)); return box;
+    }
     if(!deck.length){
       card.appendChild(el("div","muted", tr.mode==="mine" ? "Твоих слов с переводом пока нет. Добавляй их в отчётах в поле «Новые слова»." : tr.mode==="errors" ? "Ошибок нет — всё разобрано." : "Слов с переводом пока нет."));
       box.appendChild(card); if(me) box.appendChild(myProgressNode(cid, usable)); return box;
@@ -2186,7 +2231,8 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
       if(!me) card.appendChild(el("div","hint","Вступи в челлендж, чтобы прогресс сохранялся"));
     }
     if(me){ const st = isLearned(p) ? "запомнил" : p.wrong ? "ещё учу: верно "+(p.k||0)+" из "+RELEARN_AT : "новое слово"; card.appendChild(el("div","hint", st)); }
-    card.appendChild(cyclePos(cycW, deck, x => wordKey(x.en), tr));
+    if(tr.mode==="today"){ const cp = el("div","cardpos"); cp.appendChild(el("span",null,"осталось "+deck.length)); card.appendChild(cp); }
+    else card.appendChild(cyclePos(cycW, deck, x => wordKey(x.en), tr));
     box.appendChild(card);
     if(me) box.appendChild(myProgressNode(cid, usable));
     return box;
