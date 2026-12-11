@@ -1848,7 +1848,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const grade = async (ok) => {
       vt.flash = ok ? nextPraise() : nextOops(); vt.flashOk = ok;
       clearTimeout(vt.flashT); vt.flashT = setTimeout(() => { vt.flash = ""; render(); }, 6000);
-      bumpCards(cid, "v", ok); await recordAnswer("verbs", v.key, ok); next();
+      bumpCards(cid, "v", ok); recordAnswer("verbs", v.key, ok); next();
     };
     if(vt.phase==="ask"){
       card.appendChild(el("div","tr-back","?"));
@@ -1965,7 +1965,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const grade = async (ok) => {
       S.flash = ok ? nextPraise() : nextOops(); S.flashOk = ok;
       clearTimeout(S.flashT); S.flashT = setTimeout(() => { S.flash = ""; render(); }, 6000);
-      bumpCards(cid, kind==="prep" ? "p" : "a", ok); await recordAnswer(kind, it.key, ok); next();
+      bumpCards(cid, kind==="prep" ? "p" : "a", ok); recordAnswer(kind, it.key, ok); next();
     };
     if(S.phase==="ask"){
       card.appendChild(el("div","tr-back","?"));
@@ -2213,7 +2213,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const grade = async (ok) => {
       tr.flash = ok ? nextPraise() : nextOops(); tr.flashOk = ok;
       clearTimeout(tr.flashT); tr.flashT = setTimeout(() => { tr.flash = ""; render(); }, 6000);
-      bumpCards(cid, "w", ok); await recordAnswer(cid, wk, ok); next(); setTimeout(()=>{ const n=$("trShow"); if(n) n.focus({preventScroll:true}); },0);
+      bumpCards(cid, "w", ok); recordAnswer(cid, wk, ok); next(); setTimeout(()=>{ const n=$("trShow"); if(n) n.focus({preventScroll:true}); },0);
     };
     if(tr.phase==="ask"){
       wordInfo(w.en); ownExample(w.en);   // подгружаем заранее, чтобы после «Показать» всё было сразу
