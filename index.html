@@ -97,7 +97,9 @@ button.emo:hover{border-color:var(--pc)}
 .rside{display:flex;flex-direction:column;align-items:flex-end;gap:12px;flex-shrink:0}
 .indeal{display:flex;align-items:center;gap:8px}
 .indeal svg{flex:0 0 auto}
-.indeal circle{fill:none;stroke-width:4}
+.indeal circle{fill:none;stroke-width:3.5}
+.indeal text{fill:var(--ink);font-family:var(--display);font-weight:700;font-size:11px}
+.indeal text.full{font-size:9.5px}
 .indeal .tr{stroke:var(--accent-soft)}
 .indeal .fg{stroke:var(--ink);stroke-linecap:round;transition:stroke-dasharray .4s}
 .indeal .sn{display:grid;line-height:1.1;text-align:left}
@@ -1184,9 +1186,9 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
   }
 
   function inDealNode(st){
-    const box = el("div","indeal"); box.title = "Отзанимался "+st.inDone+" из "+st.inAll+" "+plural(st.inAll,"дня","дней","дней")+" в челлендже";
-    const r = 15, c = 2*Math.PI*r, f = st.inAll ? st.inDone/st.inAll : 0;
-    box.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><circle cx="20" cy="20" r="'+r+'" class="tr"/><circle cx="20" cy="20" r="'+r+'" class="fg" stroke-dasharray="'+(c*f).toFixed(2)+' '+c.toFixed(2)+'" transform="rotate(-90 20 20)"/></svg>');
+    const box = el("div","indeal");
+    const r = 19, c = 2*Math.PI*r, f = st.inAll ? st.inDone/st.inAll : 0;
+    box.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 46 46" width="46" height="46" aria-hidden="true"><circle cx="23" cy="23" r="'+r+'" class="tr"/><circle cx="23" cy="23" r="'+r+'" class="fg" stroke-dasharray="'+(c*f).toFixed(2)+' '+c.toFixed(2)+'" transform="rotate(-90 23 23)"/><text x="23" y="23"'+(f>=0.995?' class="full"':'')+' text-anchor="middle" dominant-baseline="central">'+Math.round(f*100)+'%</text></svg>');
     const tx = el("div","sn"); tx.append(el("b","num", st.inDone+"/"+st.inAll), el("span",null,"дней в деле")); box.appendChild(tx);
     return box;
   }
