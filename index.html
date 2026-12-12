@@ -391,6 +391,14 @@ textarea{resize:vertical;min-height:84px}
 @keyframes eflash{0%,40%{box-shadow:0 0 0 2px var(--ink)}100%{box-shadow:none}}
 .cardpos{font-size:12px;margin-top:6px;display:flex;gap:10px;justify-content:center;align-items:center;font-variant-numeric:tabular-nums}
 .cardpos span{opacity:.6}
+.card-foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+.icobtn{background:none;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
+.icobtn:hover:not(:disabled){color:var(--ink);border-color:var(--muted)}
+.icobtn:disabled{opacity:.3;cursor:default}
+.icobtn.del{font-size:12px}
+tr.hidden-w td{opacity:.55}
+tr.hidden-w td:first-child{opacity:1}
+.pill.ret{cursor:pointer;font-size:11px;padding:2px 8px;margin-left:6px;border:1px dashed var(--muted);background:none;color:var(--ink)}
 .cp-reset{background:none;border:1px solid var(--line);color:inherit;border-radius:99px;padding:2px 9px;font:inherit;font-size:11px;cursor:pointer;opacity:.75;width:auto}
 .cp-reset:hover{opacity:1}
 .bmin input{max-width:120px}
@@ -1735,6 +1743,16 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     progSubs[cid+"|"+state.me] = fs.doc("users/"+state.me+"/progress/"+cid).onSnapshot(d => { progress[cid] = (d.exists && d.data()) || {}; scheduleRender(); }, () => {});
   }
   const progOf = (cid, wk) => ((progress[cid]||{}).words||{})[wk] || {};
+  const PROG_FIELDS = ["s","k","ok","bad","wrong","last","b","d","f","x"];
+  // вернуть запись слова к прежнему виду (для «← назад» и «убрать/вернуть»)
+  async function putProg(cid, wk, rec){
+    progress[cid] = progress[cid] || {}; progress[cid].words = Object.assign({}, progress[cid].words, { [wk]: Object.assign({}, rec) });
+    const out = {}; PROG_FIELDS.forEach(f => { out[f] = f in rec ? rec[f] : FV.delete(); });
+    scheduleRender();
+    try{ await fs.doc("users/"+state.me+"/progress/"+cid).set({ words: { [wk]: out } }, {merge:true}); }catch(e){ setStatus(explain(e), true); }
+  }
+  const isHidden = (cid, wk) => !!progOf(cid, wk).x;
+  function setHidden(cid, wk, on){ const r = Object.assign({}, progOf(cid, wk)); if(on) r.x = true; else delete r.x; return putProg(cid, wk, r); }
   // Новая карточка: угадал с первого раза (без подсказки) → «Запомнил»; не угадал → «Ещё учу».
   // Из «Ещё учу» в «Запомнил» — после 3 верных ответов (всего, не обязательно подряд). Ошибка в «Запомнил» → снова «Ещё учу» с нуля.
   const LEARN_AT = 1, RELEARN_AT = 3;
@@ -1772,7 +1790,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     else if(hinted){ b = Math.max(1, bx.b); d = addDays(today(), 1); }
     else if(!bx.b){ b = 3; d = addDays(today(), BOX_DAYS[3]); }       // новое и сразу угадал — увидишь через 3 дня
     else { b = Math.min(BOX_DAYS.length-1, bx.b+1); d = addDays(today(), BOX_DAYS[b]); }
-    const rec = { s, k, ok:(p.ok||0)+(ok?1:0), bad:(p.bad||0)+(ok?0:1), wrong, last: today(), b, d, f: p.f || today() };
+    const rec = { s, k, ok:(p.ok||0)+(ok?1:0), bad:(p.bad||0)+(ok?0:1), wrong, last: today(), b, d, f: p.f || today() }; if(p.x) rec.x = true;
     progress[cid] = progress[cid] || {}; progress[cid].words = Object.assign({}, progress[cid].words, { [wk]: rec });
     try{ await fs.doc("users/"+state.me+"/progress/"+cid).set({ words: { [wk]: rec } }, {merge:true}); }catch(e){ setStatus(explain(e), true); }
   }
@@ -1900,6 +1918,10 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
   function bumpCards(cid, kind, ok){
     if(!isMember(cid) || !FV || !FV.increment) return;
     saveMember(cid, { cards: { [today()]: { [kind]: { ok: FV.increment(ok?1:0), all: FV.increment(1) } } } });
+  }
+  function unbumpCards(cid, kind, ok, day){
+    if(!isMember(cid) || !FV || !FV.increment) return;
+    saveMember(cid, { cards: { [day]: { [kind]: { ok: FV.increment(ok?-1:0), all: FV.increment(-1) } } } });
   }
   function cardsToday(cid, uid, day){
     const m = memberOf(cid, uid) || {}; const d = m.cards && typeof m.cards==="object" ? m.cards[day || today()] : null;
@@ -2150,7 +2172,8 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
   function trainerNode(cid, words){
     if(tr.forCid!==cid){ Object.assign(tr, { forCid:cid, cur:null, phase:"ask", answer:"", ok:null }); }
     const me = isMember(cid); if(me) watchProgress(cid);
-    const usable = words.filter(w => w.ru && w.en);
+    const usable = words.filter(w => w.ru && w.en && !(me && isHidden(cid, wordKey(w.en))));
+    if(!tr.hist || tr.hist.cid!==cid) tr.hist = { cid, list: [] };
     const mine = me ? usable.filter(w => w.uid===state.me) : [];
     const errorsAll = me ? usable.filter(w => progOf(cid, wordKey(w.en)).wrong) : [];
     const errorsMine = errorsAll.filter(w => w.uid===state.me);
@@ -2237,6 +2260,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const grade = async (ok) => {
       tr.flash = ok ? nextPraise() : nextOops(); tr.flashOk = ok;
       clearTimeout(tr.flashT); tr.flashT = setTimeout(() => { tr.flash = ""; render(); }, 6000);
+      tr.hist.list.push({ t:"ans", wk, prev: Object.assign({}, progOf(cid, wk)), ok, day: today() }); if(tr.hist.list.length > 30) tr.hist.list.shift();
       bumpCards(cid, "w", ok); recordAnswer(cid, wk, ok); next(); setTimeout(()=>{ const n=$("trShow"); if(n) n.focus({preventScroll:true}); },0);
     };
     if(tr.phase==="ask"){
@@ -2257,6 +2281,23 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     if(me){ const st = isLearned(p) ? "запомнил" : p.wrong ? "ещё учу: верно "+(p.k||0)+" из "+RELEARN_AT : "новое слово"; card.appendChild(el("div","hint", st)); }
     if(tr.mode==="today"){ const cp = el("div","cardpos"); cp.appendChild(el("span",null,"осталось "+deck.length)); card.appendChild(cp); }
     else card.appendChild(cyclePos(cycW, deck, x => wordKey(x.en), tr));
+    if(me){
+      const foot = el("div","card-foot");
+      const bk = el("button","icobtn","←"); bk.type="button"; bk.title="Вернуться к предыдущему слову"; bk.setAttribute("aria-label","Предыдущее слово");
+      bk.disabled = !tr.hist.list.length;
+      bk.addEventListener("click", () => {
+        const h = tr.hist.list.pop(); if(!h) return;
+        if(h.t==="ans"){ putProg(cid, h.wk, h.prev); unbumpCards(cid, "w", h.ok, h.day); }
+        else if(h.t==="del") setHidden(cid, h.wk, false);
+        Object.assign(tr, { cur: h.wk, phase:"ask", answer:"", hint:false, opts:null, hinted:false, flash:"" }); render();
+      });
+      const del = el("button","icobtn del","Убрать слово"); del.type="button"; del.title="Убрать из карточек — в словаре останется, можно вернуть";
+      del.addEventListener("click", () => {
+        tr.hist.list.push({ t:"del", wk }); if(pendingSeen[cid] && pendingSeen[cid].key===wk) delete pendingSeen[cid];
+        setHidden(cid, wk, true); Object.assign(tr, { cur:null, phase:"ask", answer:"", hint:false, opts:null, hinted:false }); render();
+      });
+      foot.append(bk, del); card.appendChild(foot);
+    }
     box.appendChild(card);
     if(me) box.appendChild(myProgressNode(cid, usable));
     return box;
@@ -2298,7 +2339,10 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
       const cb = el("button","cbtn"+(list.length?" has":""), list.length ? "💬 "+list.length : "💬"); cb.type="button"; cb.setAttribute("aria-expanded",String(open)); cb.setAttribute("aria-label","Комментарии к слову "+w.en);
       cb.addEventListener("click", () => { open ? openComments.delete(cid+"|"+wk) : openComments.add(cid+"|"+wk); render(); });
       const ctd = el("td"); ctd.appendChild(cb);
-      tr.append(el("td",null,w.en), el("td",null,w.ru), who, el("td","muted num",human(w.k)), ctd); tb.appendChild(tr);
+      const hid = isMember(cid) && isHidden(cid, wk), etd = el("td",null,w.en);
+      if(hid){ tr.classList.add("hidden-w"); const rb = el("button","pill ret","↺ Вернуть"); rb.type="button"; rb.title="Убрано из карточек. Вернуть обратно";
+        rb.addEventListener("click", () => setHidden(cid, wk, false)); etd.append(" ", rb); }
+      tr.append(etd, el("td",null,w.ru), who, el("td","muted num",human(w.k)), ctd); tb.appendChild(tr);
       if(open){
         const r2 = paint(el("tr","crow"), cid, w.uid); const td = el("td"); td.colSpan=5; const box = el("div","cbox");
         if(!list.length) box.appendChild(el("div","muted","Пока нет комментариев."));
