@@ -402,6 +402,11 @@ textarea{resize:vertical;min-height:84px}
 @keyframes eflash{0%,40%{box-shadow:0 0 0 2px var(--ink)}100%{box-shadow:none}}
 .cardpos{font-size:12px;margin-top:6px;display:flex;gap:10px;justify-content:center;align-items:center;font-variant-numeric:tabular-nums}
 .cardpos span{opacity:.6}
+.kickbox{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);display:grid;gap:8px;font-size:13px}
+.btn.kickbtn{opacity:.6;justify-self:start}
+.btn.kickbtn:hover{opacity:1}
+.btn.danger{background:#c0392b;border-color:#c0392b;color:#fff}
+.btn.danger:hover{background:#d64535}
 .card-foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
 .icobtn{background:none;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
 .icobtn:hover:not(:disabled){color:var(--ink);border-color:var(--muted)}
@@ -841,8 +846,73 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     return p;
   }
 
+  // ---------- исключение участника: challenges/{cid}/kicks/{uid} = { by, at, nick, status:"wait"|"done" } ----------
+  // владелец сайта выгоняет сразу; создатель челленджа — только запросом, его подтверждает владелец
+  const kickSubs = {}; state.kicks = state.kicks || {};
+  function watchKicks(cid){
+    if(!fs || !state.me || !ch(cid) || !canManage(cid)) return;
+    const key = cid+"|"+state.me; if(kickSubs[key]) return;
+    kickSubs[key] = fs.collection("challenges/"+cid+"/kicks").onSnapshot(snap => {
+      const all = {}; snap.docs.forEach(d => { all[d.id] = d.data()||{}; }); state.kicks[cid] = all; scheduleRender(); }, () => {});
+  }
+  const kickOf = (cid, uid) => { const k = (state.kicks[cid]||{})[uid]; return k && k.status==="wait" && memberOf(cid, uid) ? k : null; };
+  const pendingKicks = (cid) => Object.keys(state.kicks[cid]||{}).filter(u => kickOf(cid, u));
+  async function doKick(cid, uid){
+    const m = memberOf(cid, uid) || {};
+    try{
+      // копия записи участника остаётся в kicks — на случай, если выгнали по ошибке
+      await fs.doc("challenges/"+cid+"/kicks/"+uid).set({ status:"done", nick: str(m.nick,30)||"", doneBy: state.me, doneAt: new Date().toISOString(), backup: JSON.stringify(m).slice(0, 900000) }, { merge:true });
+      await fs.doc("challenges/"+cid+"/members/"+uid).delete();
+      if(state.selected[cid]===uid) delete state.selected[cid];
+      flash("Участник исключён: "+(str(m.nick,30)||"без имени"));
+    }catch(e){ setStatus(explain(e), true); }
+  }
+  async function askKick(cid, uid){
+    const m = memberOf(cid, uid) || {};
+    try{ await fs.doc("challenges/"+cid+"/kicks/"+uid).set({ status:"wait", by: state.me, at: new Date().toISOString(), nick: str(m.nick,30)||"" });
+      flash("Запрос отправлен — участника исключат после подтверждения владельца сайта"); }
+    catch(e){ setStatus(explain(e), true); }
+  }
+  async function dropKick(cid, uid){
+    try{ await fs.doc("challenges/"+cid+"/kicks/"+uid).delete(); }catch(e){ setStatus(explain(e), true); }
+  }
+  function kickNode(cid, uid){
+    const box = el("div","kickbox"); const k = kickOf(cid, uid); const name = nameOf(cid, uid);
+    if(k){
+      if(state.isOwner){
+        box.appendChild(el("div","muted","Создатель челленджа просит исключить участника"));
+        const y = el("button","btn danger mini","Подтвердить исключение"); y.type="button";
+        y.addEventListener("click", async () => { if(!confirm("Исключить «"+name+"» из челленджа? Его отчёты пропадут со страницы.")) return; y.disabled = true; await doKick(cid, uid); });
+        const n = el("button","btn ghost mini","Отклонить"); n.type="button"; n.addEventListener("click", async () => { n.disabled = true; await dropKick(cid, uid); });
+        const r = el("div","btns left"); r.append(y, n); box.appendChild(r);
+      } else {
+        box.appendChild(el("div","muted","Запрос на исключение ждёт подтверждения владельца сайта"));
+        const n = el("button","btn ghost mini","Отменить запрос"); n.type="button"; n.addEventListener("click", async () => { n.disabled = true; await dropKick(cid, uid); });
+        const r = el("div","btns left"); r.appendChild(n); box.appendChild(r);
+      }
+      return box;
+    }
+    const b = el("button","btn ghost mini kickbtn","Выгнать участника"); b.type="button";
+    b.addEventListener("click", async () => {
+      if(state.isOwner){ if(!confirm("Выгнать «"+name+"» из челленджа? Его отчёты пропадут со страницы.")) return; b.disabled = true; await doKick(cid, uid); }
+      else { if(!confirm("Отправить запрос на исключение «"+name+"»? Участника исключат после подтверждения владельца сайта.")) return; b.disabled = true; await askKick(cid, uid); }
+    });
+    box.appendChild(b); return box;
+  }
+  function kicksNode(cid){
+    if(!state.isOwner) return null; const list = pendingKicks(cid); if(!list.length) return null;
+    const p = el("section","panel reqs"); p.appendChild(el("h2",null,"Запросы на исключение · "+list.length));
+    list.forEach(uid => { const k = kickOf(cid, uid), m = memberOf(cid, uid) || {};
+      const row = el("div","reqrow"); const who = el("div","reqwho"); who.append(emojiBox(m.emoji, true), el("b",null, nameOf(cid, uid)));
+      who.appendChild(el("span","muted"," · просит "+nameOf(cid, k.by)+(k.at ? ", "+human(String(k.at).slice(0,10)) : "")));
+      const y = el("button","btn danger mini","Выгнать"); y.type="button"; y.addEventListener("click", async () => { if(!confirm("Исключить «"+nameOf(cid, uid)+"»? Его отчёты пропадут со страницы.")) return; y.disabled = true; await doKick(cid, uid); });
+      const n = el("button","btn ghost mini","Отклонить"); n.type="button"; n.addEventListener("click", async () => { n.disabled = true; await dropKick(cid, uid); });
+      const b = el("div","btns"); b.append(y, n); row.append(who, b); p.appendChild(row); });
+    return p;
+  }
+
   function watchMembers(cid){
-    watchReacts(cid); watchRequests(cid);
+    watchReacts(cid); watchRequests(cid); watchKicks(cid);
     if(!fs || memberSubs[cid]) return;
     memberSubs[cid] = fs.collection("challenges/"+cid+"/members").onSnapshot(snap => {
       const next = {}; snap.docs.forEach(d => { const v=d.data(); if(v && typeof v==="object") next[d.id]=v; });
@@ -1016,13 +1086,14 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     const sec = el("section","grid-cards");
     const ids = Object.keys(state.challenges).sort((a,b) => String(state.challenges[b].createdAt||"").localeCompare(String(state.challenges[a].createdAt||"")));
     ids.forEach(cid => {
-      watchMine(cid); countMembers(cid); if(canManage(cid)) watchRequests(cid);
+      watchMine(cid); countMembers(cid); if(canManage(cid)) watchRequests(cid); if(state.isOwner) watchKicks(cid);
       const c = state.challenges[cid];
       const a = el("a","ccard"); a.href = "#c-"+cid;
       const top = el("div","ccard-top");
       top.appendChild(el("span","pill-tag", c.topic || "Челлендж"));
       const n = membersN(cid); top.appendChild(el("span","muted num", n==null ? "…" : n+" "+plural(n,"участник","участника","участников")));
       if(canManage(cid)){ const pr = pendingReqs(cid).length; if(pr) top.appendChild(el("span","pill reqbadge", pr+" "+plural(pr,"заявка","заявки","заявок"))); }
+      if(state.isOwner){ const pk = pendingKicks(cid).length; if(pk) top.appendChild(el("span","pill reqbadge", pk+" на исключение")); }
       a.appendChild(top);
       a.appendChild(el("h2","ccard-title", c.title || "Без названия"));
       if(c.description) a.appendChild(el("p","ccard-desc", c.description));
@@ -1134,8 +1205,9 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     prog.append(r1, bar, r2); head.appendChild(prog);
     app.appendChild(head);
 
-    watchRequests(cid);
+    watchRequests(cid); watchKicks(cid);
     if(canManage(cid)){ const rq = requestsNode(cid); if(rq) app.appendChild(rq); }
+    { const kq = kicksNode(cid); if(kq) app.appendChild(kq); }
     if(state.signedIn && !isMember(cid)) app.appendChild(canManage(cid) ? joinNode(cid) : requestJoinNode(cid));
     if(!state.signedIn) app.appendChild(el("div","msg","Войди через Google, чтобы вступить и писать отчёты. Смотреть можно и без входа."));
 
@@ -1282,6 +1354,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
         }
       }
     }
+    if(!mine && canManage(cid) && uid!==ch(cid).createdBy) col.appendChild(kickNode(cid, uid));
     return col;
   }
 
