@@ -539,9 +539,12 @@ button.pcb{cursor:pointer}button.pcb:focus-visible{outline:3px solid var(--accen
 @media (max-width:1100px){.cols.n5{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:700px){.cols.n5{grid-template-columns:1fr}}
 .cols.n5 .col{padding:12px}
-.cols.nmany{grid-template-columns:repeat(3,minmax(0,1fr))}
-@media (max-width:1100px){.cols.nmany{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:700px){.cols.nmany{grid-template-columns:1fr}}
+/* больше 5 участников: все в одну линию, страница расширяется до ширины экрана */
+.wrap:has(.cols.nmany){max-width:min(100%,2000px)}
+.cols.nmany{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+@media (max-width:1500px){.cols.nmany{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:300px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
+  .cols.nmany > .col{scroll-snap-align:start}}
+@media (max-width:700px){.cols.nmany{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:1fr;overflow-x:visible}}
 .fab-cards{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:21;border-radius:999px;padding:12px 18px;font:inherit;font-size:15px;font-weight:700;background:#ebebeb;color:#0f0f0f;border:1px solid #ebebeb;box-shadow:0 10px 30px rgba(0,0,0,.35);cursor:pointer;transition:opacity .2s,transform .2s}
 .fab-cards:hover{background:#fff}
 .fab-cards.lift{bottom:calc(76px + env(safe-area-inset-bottom))}
@@ -1220,7 +1223,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     if(sel && memberOf(cid, sel) && !shown.includes(sel)) shown[shown.length-1] = sel;   // выбранный в таблице занимает последнюю колонку
     if(!ids.length) app.appendChild(el("div","empty","Пока никого. Вступи первым."));
     else {
-      const cols = el("section","cols n"+Math.min(shown.length,5)+(shown.length>5?" nmany":""));
+      const cols = el("section","cols n"+Math.min(shown.length,5)+(shown.length>5?" nmany":"")); cols.style.setProperty("--n", String(shown.length));
       shown.forEach(uid => cols.appendChild(profileNode(cid, uid)));
       app.appendChild(cols);
     }
