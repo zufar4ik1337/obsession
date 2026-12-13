@@ -534,6 +534,13 @@ button.pcb{cursor:pointer}button.pcb:focus-visible{outline:3px solid var(--accen
 @media (max-width:1100px){.cols.n5{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:700px){.cols.n5{grid-template-columns:1fr}}
 .cols.n5 .col{padding:12px}
+.cols.nmany{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:1100px){.cols.nmany{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.cols.nmany{grid-template-columns:1fr}}
+.fab-cards{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:21;border-radius:999px;padding:12px 18px;font:inherit;font-size:15px;font-weight:700;background:#ebebeb;color:#0f0f0f;border:1px solid #ebebeb;box-shadow:0 10px 30px rgba(0,0,0,.35);cursor:pointer;transition:opacity .2s,transform .2s}
+.fab-cards:hover{background:#fff}
+.fab-cards.lift{bottom:calc(76px + env(safe-area-inset-bottom))}
+.fab-cards.off{opacity:0;pointer-events:none;transform:translateY(10px)}
 .cols.n5 .streak .sn b{font-size:20px}
 .cols.n5 .col .cname,.cols.n5 .col .cname-btn{font-size:17px}
 .cols.n5 .col .stats{gap:12px}
@@ -976,9 +983,27 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
       if(showAllDict.size){ const fd = el("button","btn float-collapse","Свернуть словарь"); fd.type="button"; fd.addEventListener("click", collapseDict); bar.appendChild(fd); }
       if(progOpen){ const fp = el("button","btn float-collapse","Свернуть мой прогресс"); fp.type="button"; fp.addEventListener("click", collapseProg); bar.appendChild(fp); }
       app.appendChild(bar); }
+    if(state.route.view==="challenge" && ch(state.route.cid) && ch(state.route.cid).dictionary){
+      const fab = el("button","fab-cards off"+(app.querySelector(".float-bar")?" lift":""),"🃏 Карточки"); fab.type="button"; fab.id="fabCards"; fab.setAttribute("aria-label","Перейти к карточкам");
+      fab.addEventListener("click", () => {
+        if(dictTab!=="words"){ dictTab="words"; render(); }
+        const t = document.querySelector("#dictPanel .dicttabs") || $("dictPanel"); if(!t) return;
+        window.scrollTo(0, t.getBoundingClientRect().top + window.scrollY - 12); updateFab();
+      });
+      app.appendChild(fab); }
     if(keep){ const n = $(keep.id); if(n){ if("value" in n && typeof keep.v==="string" && n.tagName!=="BUTTON") n.value = keep.v; n.focus({preventScroll:true}); try{ n.setSelectionRange(keep.s, keep.e); }catch(e){} } }
     window.scrollTo(0, scroll);
+    updateFab();
   }
+  // кнопка «Карточки» видна, только пока самих карточек нет на экране
+  function updateFab(){
+    const f = $("fabCards"); if(!f) return;
+    const t = document.querySelector(".trainer") || $("dictPanel");
+    let vis = true; if(t){ const r = t.getBoundingClientRect(); vis = !(r.top < window.innerHeight*0.8 && r.bottom > 80); }
+    f.classList.toggle("off", !vis);
+  }
+  window.addEventListener("scroll", () => updateFab(), { passive:true });
+  window.addEventListener("resize", () => updateFab());
 
   // ---------- home ----------
   function renderHome(app){
@@ -1115,7 +1140,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     if(!state.signedIn) app.appendChild(el("div","msg","Войди через Google, чтобы вступить и писать отчёты. Смотреть можно и без входа."));
 
     const ids = memberIds(cid);
-    const MAXCOLS = 5;
+    const MAXCOLS = 99;   // показываем всех участников колонками
     const ranked = ids.map(uid => ({ uid, st: statsFor(cid, uid) }))
       .sort((x,y) => (y.uid===state.me) - (x.uid===state.me) || y.st.streak - x.st.streak || y.st.full - x.st.full || ids.indexOf(x.uid) - ids.indexOf(y.uid));
     let shown = ranked.slice(0, MAXCOLS).map(r => r.uid);
@@ -1123,7 +1148,7 @@ function computeStreak(days, fromKey, todayKey, goalMin, addDays, minsOf){
     if(sel && memberOf(cid, sel) && !shown.includes(sel)) shown[shown.length-1] = sel;   // выбранный в таблице занимает последнюю колонку
     if(!ids.length) app.appendChild(el("div","empty","Пока никого. Вступи первым."));
     else {
-      const cols = el("section","cols n"+shown.length);
+      const cols = el("section","cols n"+Math.min(shown.length,5)+(shown.length>5?" nmany":""));
       shown.forEach(uid => cols.appendChild(profileNode(cid, uid)));
       app.appendChild(cols);
     }
